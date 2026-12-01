@@ -81,6 +81,8 @@ bool DynamicLibrary::Open(const char* filename)
 {
 #ifdef _WIN32
   m_handle = reinterpret_cast<void*>(LoadLibraryA(filename));
+#elif defined(__LIBRETRO__) && defined(__SWITCH2__)
+  return false;  // frontend owns instance
 #else
   m_handle = dlopen(filename, RTLD_NOW);
 #endif
@@ -95,6 +97,7 @@ void DynamicLibrary::Close()
 #ifdef _WIN32
   FreeLibrary(static_cast<HMODULE>(m_handle));
 #else
+
   dlclose(m_handle);
 #endif
   m_handle = nullptr;

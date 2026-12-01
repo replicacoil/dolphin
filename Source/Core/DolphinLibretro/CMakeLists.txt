@@ -39,8 +39,16 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
    set(CLANG 1)
 endif()
 
-if(NOT MSVC AND NOT CLANG)
+if(NOT MSVC AND NOT CLANG AND NOT NINTENDO_SWITCH2)
    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--no-undefined")
+endif()
+
+# Required for Switch 2 in particular as otherwise exports vulkan symbols
+# Apple uses -exported_symbols_list instead
+if(NOT MSVC AND NOT APPLE)
+  target_link_options(dolphin_libretro PRIVATE
+    "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T"
+  )
 endif()
 
 if(MSVC)
@@ -90,5 +98,30 @@ endif()
 if(APPLE)
   target_sources(dolphin_libretro PRIVATE
     ${CMAKE_SOURCE_DIR}/Source/Core/Common/CommonFuncsObjC.mm
+  )
+endif()
+
+if(NINTENDO_SWITCH2)
+  set_target_properties(dolphin_libretro PROPERTIES
+    OUTPUT_NAME "dolphin_libretro_libounce"
+    SUFFIX ".elf"
+    NO_SONAME TRUE
+  )
+
+  target_link_options(dolphin_libretro PRIVATE
+    "-Wl,-soname,dolphin_libretro_libounce.nro"
+  )
+
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/nro")
+  ounce_create_library_nro(
+    dolphin_libretro
+    OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/nro"
+  )
+
+  add_custom_command(TARGET dolphin_libretro POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E rename
+      "${CMAKE_BINARY_DIR}/nro/dolphin_libretro_libounce.elf"
+      "${CMAKE_BINARY_DIR}/nro/dolphin_libretro_libounce.nro"
+    VERBATIM
   )
 endif()

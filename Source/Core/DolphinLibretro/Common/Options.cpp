@@ -176,6 +176,20 @@ static struct retro_core_option_v2_definition option_defs[] = {
     "enabled"
   },
   {
+    Libretro::Options::core::MAIN_SYNC_GPU,
+    "Core > Synchronize GPU Thread",
+    "Synchronize GPU Thread",
+    "Keeps the dual-core GPU thread in step with the CPU thread, which stops FIFO desyncs at some speed cost. Requires core RESTART.",
+    nullptr,
+    CATEGORY_CORE,
+    {
+      { "disabled", "Disabled" },
+      { "enabled",  "Enabled" },
+      { nullptr, nullptr }
+    },
+    "disabled"
+  },
+  {
     Libretro::Options::core::MAIN_LOAD_GAME_INTO_MEMORY,
     "Core > Load Whole Game Into Memory",
     "Load Whole Game Into Memory",
@@ -950,7 +964,7 @@ static struct retro_core_option_v2_definition option_defs[] = {
       { "2", "Async (UberShaders)" }, // ShaderCompilationMode::AsynchronousUberShaders
       { nullptr, nullptr }
     },
-    STR(ShaderCompilationMode::Synchronous)
+    "0"
   },
   {
     Libretro::Options::gfx_settings::WAIT_FOR_SHADERS,
@@ -1164,7 +1178,7 @@ static struct retro_core_option_v2_definition option_defs[] = {
       { "6", "Area Sampling" },
       { nullptr, nullptr }
     },
-    "default"
+    "0"
   },
   {
     Libretro::Options::gfx_enhancements::FORCE_TRUE_COLOR,
@@ -1891,7 +1905,7 @@ static struct retro_core_option_v2_definition option_defs[] = {
       { "enabled",  nullptr },
       { nullptr, nullptr }
     },
-#if defined(ANDROID) || defined(__WEBOS__)
+#if defined(ANDROID) || defined(__WEBOS__) || defined(__SWITCH2__)
     "enabled" // enable by default because of SAF (android play version) / storage (webOS)
 #else
     "disabled"
@@ -1998,7 +2012,7 @@ static struct retro_core_option_v2_definition option_defs[] = {
    Libretro::Options::retroarch_core::ENABLE_LOG_POPUPS,
     "Interface > Logging > Popups",
     "Popup Logging",
-    "Enable Popup log messages.",
+    "Enable Popup log messages. Some messages will still appear despite setting this to false, such as when dolphin cannot find a suitable Bluetooth USB adapter (if passthrough enabled), as this leads to a failed boot.",
     nullptr,
     CATEGORY_RETROARCH_CORE,
     {

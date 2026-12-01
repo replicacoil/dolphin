@@ -178,6 +178,34 @@ void generate_cht_from_ini(std::string fileName)
   INFO_LOG_FMT(BOOT, "Cheats: cht file created successfully at: {}", cheatFile);
 }
 
+// A region-free title runs in the fallback region, which follows the system locale and is PAL
+// when there is none, as for Kodi on LibreELEC. A Japanese title can hang on a PAL console, so a
+// region-free title runs in the region its game ID names.
+static void SetRegionFreeFallback(const BootParameters& boot_params)
+{
+  const DiscIO::Volume* volume = nullptr;
+  if (const auto* disc = std::get_if<BootParameters::Disc>(&boot_params.parameters))
+    volume = disc->volume.get();
+  else if (const auto* wad = std::get_if<DiscIO::VolumeWAD>(&boot_params.parameters))
+    volume = wad;
+
+  if (!volume || volume->GetRegion() != DiscIO::Region::Unknown)
+    return;
+
+  const std::string game_id = volume->GetGameID();
+  if (game_id.size() < 4)
+    return;
+
+  const DiscIO::Region region = DiscIO::CountryCodeToRegion(
+      game_id[3], volume->GetVolumeType(), Config::Get(Config::MAIN_FALLBACK_REGION));
+  if (region == DiscIO::Region::Unknown)
+    return;
+
+  NOTICE_LOG_FMT(BOOT, "Region-free title {}: running it as {}", game_id,
+                 DiscIO::GetName(region, false));
+  Config::SetCurrent(Config::MAIN_FALLBACK_REGION, region);
+}
+
 } // namespace Libretro
 
 bool retro_load_game(const struct retro_game_info* game)
@@ -200,6 +228,7 @@ bool retro_load_game(const struct retro_game_info* game)
    *  said behavior actively if those sorting options are enabled,
    *  we should seperate them accordingly.
    */
+
   if (Libretro::GBPlayer_active)
   {
     std::filesystem::path gba_content_dir = std::filesystem::path("");
@@ -282,6 +311,8 @@ bool retro_load_game(const struct retro_game_info* game)
   UICommon::Init();
   Libretro::Log::Init();
 
+
+#ifdef HAS_LIBMGBA
   if (Libretro::GBPlayer_active)
   {
     Config::SetBase(Config::MAIN_GBA_ROM_PATHS[Config::GBPLAYER_GBA_INDEX], Libretro::GBPlayer_rom_path);
@@ -297,6 +328,8 @@ bool retro_load_game(const struct retro_game_info* game)
     Config::SetBase(Config::MAIN_GBA_ROM_PATHS[Config::GBPLAYER_GBA_INDEX], std::string{});
   }
 
+#endif
+
   Discord::SetDiscordPresenceEnabled(false);
   Common::SetEnableAlert(false);
   Common::SetAbortOnPanicAlert(false);
@@ -306,9 +339,13 @@ bool retro_load_game(const struct retro_game_info* game)
     // Log the message instead of showing a popup
     WARN_LOG_FMT(COMMON, "Suppressed popup: {} - {}", caption, text);
 
-    if (Libretro::GetOption<bool>(retroarch_core::ENABLE_LOG_POPUPS,
-                            /*def=*/false))
+    const bool bluetooth_error =
+        text && std::strstr(text, "Could not find any usable Bluetooth USB adapter") != nullptr;
+
+    if (bluetooth_error ||
+        Libretro::GetOption<bool>(retroarch_core::ENABLE_LOG_POPUPS, /*def=*/false))
       Libretro::Log::LogFrontEnd(style, caption, text, 2000);
+
     return true; // Always "continue"
   });
 
@@ -351,7 +388,7 @@ bool retro_load_game(const struct retro_game_info* game)
             core::CPU_CORE,
             static_cast<int>(PowerPC::DefaultCPUCore()))));
 
-#if defined(_DEBUG)
+#if defined(_DEBUG) || defined(__SWITCH2__)
   Config::SetBase(Config::MAIN_FASTMEM, false);
   Config::SetBase(Config::MAIN_FASTMEM_ARENA, false);
 #else
@@ -369,6 +406,10 @@ bool retro_load_game(const struct retro_game_info* game)
   // dual core (true) or single core (false)
   Config::SetBase(Config::MAIN_CPU_THREAD,
     Libretro::GetOption<bool>(core::MAIN_CPU_THREAD, /*def=*/true));
+
+  // Dual core's GPU thread kept in step with the CPU thread (Dolphin's "Synchronize GPU Thread").
+  Config::SetBase(Config::MAIN_SYNC_GPU,
+    Libretro::GetOption<bool>(core::MAIN_SYNC_GPU, /*def=*/false));
 
   Config::SetBase(Config::MAIN_LOAD_GAME_INTO_MEMORY,
     Libretro::GetOption<bool>(core::MAIN_LOAD_GAME_INTO_MEMORY, /*def=*/false));
@@ -679,6 +720,14 @@ bool retro_load_game(const struct retro_game_info* game)
   Libretro::FrameTiming::Init();
   Libretro::Audio::Init();
   Libretro::Video::Init();
+  // The hardware renderer was asked for and no hardware context was granted (e.g. no GLES 3): fail the load so the
+  // frontend reports it, rather than run on the null backend behind a black screen.
+  if (Libretro::Options::GetCached<std::string>(Libretro::Options::gfx_settings::RENDERER) == "Hardware" &&
+      Libretro::Video::hw_render.context_type == RETRO_HW_CONTEXT_NONE)
+  {
+    ERROR_LOG_FMT(VIDEO, "No hardware render context was granted; refusing to load");
+    return false;
+  }
   WindowSystemInfo wsi(WindowSystemType::Libretro, nullptr, nullptr, nullptr);
   VideoBackendBase::PopulateBackendInfo(wsi);
   NOTICE_LOG_FMT(VIDEO, "Using GFX backend: {}", Config::Get(Config::MAIN_GFX_BACKEND));
@@ -761,6 +810,9 @@ bool retro_load_game(const struct retro_game_info* game)
     }
   }
 
+  if (boot_params)
+    Libretro::SetRegionFreeFallback(*boot_params);
+
   if (!BootManager::BootCore(Core::System::GetInstance(), std::move(boot_params), wsi))
   {
     ERROR_LOG_FMT(BOOT, "Could not boot {}", game->path);
@@ -823,6 +875,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* i
 void retro_unload_game(void)
 {
   auto& system = Core::System::GetInstance();
+  Libretro::g_serialize_size = 0;
 
   if (Core::IsRunning(system))
   {

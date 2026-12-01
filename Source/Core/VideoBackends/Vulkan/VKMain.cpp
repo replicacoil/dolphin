@@ -29,6 +29,16 @@ void VideoBackend::InitBackendInfo(const WindowSystemInfo& wsi)
 {
   VulkanContext::PopulateBackendInfo(&g_backend_info);
 
+#if defined(__LIBRETRO__) && defined(__SWITCH2__)
+  return;  // frontend owns instance
+#endif
+
+  if (!vkGetInstanceProcAddr)
+  {
+    ERROR_LOG_FMT(VIDEO, "Vulkan instance proc address not available.");
+    return;
+  }
+
   if (LoadVulkanLibrary())
   {
     u32 vk_api_version = 0;
